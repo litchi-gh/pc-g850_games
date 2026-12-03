@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+
+# アセンブルで出るもの（g850 asm で作り直せる）
+*.lst
+*.sym
+
+# 個人の環境
+.vscode/
+
+# 作業用（git の対象外）
+temp/

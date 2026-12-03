@@ -1,0 +1,176 @@
+{
+  "program": "pokerace.asm",
+  // seg_ptr と st_track の [3, 1] は track0 の番地 0103h。コースの表はプログラムの先頭にあり、プログラムを直しても動かない
+  "tests": [
+    // 得点（BCD 4 バイト、上の桁が先）
+    { "name": "add_score: 9995 + 10 = 10005", "call": "add_score",
+      "memory": { "score": [0, 0, 153, 149] }, "registers": { "DE": 16 },
+      "expect": { "memory": { "score": [0, 1, 0, 5] } } },
+    { "name": "add_score: 9999999 + 1000 の繰り上がり", "call": "add_score",
+      "memory": { "score": [9, 153, 153, 153] }, "registers": { "DE": 4096 },
+      "expect": { "memory": { "score": [16, 0, 9, 153] } } },
+
+    // 奥行き → ライン
+    { "name": "z_to_d: いちばん手前（372）は 32", "call": "z_to_d", "registers": { "HL": 372 },
+      "expect": { "registers": { "A": 32 } } },
+    { "name": "z_to_d: 近すぎる（300）は 33", "call": "z_to_d", "registers": { "HL": 300 },
+      "expect": { "registers": { "A": 33 } } },
+    { "name": "z_to_d: 8192 より遠いと 0", "call": "z_to_d", "registers": { "HL": 8192 },
+      "expect": { "registers": { "A": 0 } } },
+    { "name": "z_to_d: 2976 はライン 4", "call": "z_to_d", "registers": { "HL": 2976 },
+      "expect": { "registers": { "A": 4 } } },
+    { "name": "z_to_d: 後ろ（-100）も 0", "call": "z_to_d", "registers": { "HL": 65436 },
+      "expect": { "registers": { "A": 0 } } },
+    { "name": "z_to_d: 8191 は表の最後でライン 2", "call": "z_to_d", "registers": { "HL": 8191 },
+      "expect": { "registers": { "A": 2 } } },
+
+    // 乱数（いつも同じ時間）: random.inc の random と同じ並び
+    { "name": "random_t: 種 1234h → 3E32h、A = 32h", "call": "random_t", "memory": { "random_seed": [52, 18] },
+      "expect": { "memory": { "random_seed": [50, 62] }, "registers": { "A": 50 } } },
+
+    // 横の位置 × d ÷ 256
+    { "name": "mul_lat: 道の端（512）× 32 = 64", "call": "mul_lat", "registers": { "DE": 512, "A": 32 },
+      "expect": { "registers": { "HL": 64 } } },
+    { "name": "mul_lat: -320 × 32 = -40", "call": "mul_lat", "registers": { "DE": "-320", "A": 32 },
+      "expect": { "registers": { "HL": 65496 } } },
+
+    // 1 コマに進む量 = X/2 + X/32 + X/64（X = 速さ + 速さ / 4。1 秒 31 コマのときの X/2 の 35/32 倍）
+    { "name": "calc_step: 速さ 192 で 130", "call": "calc_step", "memory": { "speed": [192] },
+      "expect": { "memory": { "stp": [130, 0] } } },
+    { "name": "calc_step: 速さ 252 で 170", "call": "calc_step", "memory": { "speed": [252] },
+      "expect": { "memory": { "stp": [170, 0] } } },
+
+    // キーと速さ
+    { "name": "control: ブレーキで 1 コマに 6 落ちる（count が偶数のコマ）", "call": "control",
+      "memory": { "speed": [100], "pad_now": [8], "c_top": [192], "c_acc": [12], "c_steer": [7], "c_grip": [2],
+                  "seg_ptr": [3, 1], "plat": [0, 0], "turbo": [0], "crash": [0], "offroad": [0], "count": [0] },
+      "expect": { "memory": { "speed": [94], "brake": [1], "offroad": [0] } } },
+    { "name": "control: ブレーキで 1 コマに 7 落ちる（count が奇数のコマ。平均 6.5）", "call": "control",
+      "memory": { "speed": [100], "pad_now": [8], "c_top": [192], "c_acc": [12], "c_steer": [7], "c_grip": [2],
+                  "seg_ptr": [3, 1], "plat": [0, 0], "turbo": [0], "crash": [0], "offroad": [0], "count": [1] },
+      "expect": { "memory": { "speed": [93], "brake": [1], "offroad": [0] } } },
+    { "name": "control: 最高速度で止まる", "call": "control",
+      "memory": { "speed": [191], "spdf": [0], "pad_now": [0], "c_top": [192], "c_acc": [12], "c_steer": [7], "c_grip": [2],
+                  "seg_ptr": [3, 1], "plat": [0, 0], "turbo": [0], "crash": [0], "offroad": [0] },
+      "expect": { "memory": { "speed": [192] } } },
+    { "name": "control: 道の端の外に出ると offroad、壁で止まる", "call": "control",
+      "memory": { "speed": [100], "pad_now": [2], "c_top": [192], "c_acc": [12], "c_steer": [7], "c_grip": [2],
+                  "seg_ptr": [3, 1], "plat": [220, 2], "turbo": [0], "crash": [0], "offroad": [0] },
+      "expect": { "memory": { "plat": [224, 2], "offroad": [1], "steer": [2] } } },
+    { "name": "control: 道の外は 64 まで落ちる", "call": "control",
+      "memory": { "speed": [66], "pad_now": [0], "c_top": [192], "c_acc": [0], "c_steer": [7], "c_grip": [2],
+                  "seg_ptr": [3, 1], "plat": [0, 0], "turbo": [0], "crash": [0], "offroad": [1] },
+      "expect": { "memory": { "speed": [64] } } },
+
+    // 進む: チェックポイントとゴール
+    { "name": "advance: チェックポイントで時間が増え、1000 点", "call": "advance",
+      "memory": { "odo": [255, 239, 0], "next_cp": [240, 0], "stp": [2, 0], "section": [0], "st_secs": [3],
+                  "st_cpd": [240, 0], "st_bonus": [22], "time": [10], "tfrac": [0], "score": [0, 0, 0, 0],
+                  "dist_last": [239], "demo": [0], "race_state": [0], "seg_ptr": [3, 1], "seg_rem": [0, 16], "st_track": [3, 1] },
+      "expect": { "memory": { "section": [1], "time": [32], "next_cp": [224, 1], "score": [0, 0, 16, 16], "race_state": [0] } } },
+    { "name": "advance: 最後の区間を越えるとゴール", "call": "advance",
+      "memory": { "odo": [255, 207, 2], "next_cp": [208, 2], "stp": [2, 0], "section": [2], "st_secs": [3],
+                  "st_cpd": [240, 0], "time": [10], "score": [0, 0, 0, 0], "dist_last": [207],
+                  "demo": [0], "race_state": [0], "seg_ptr": [3, 1], "seg_rem": [0, 16], "st_track": [3, 1] },
+      "expect": { "memory": { "race_state": [1], "time": [10] } } },
+    { "name": "advance: 時間が 0 で時間切れ", "call": "advance",
+      "memory": { "odo": [0, 0, 0], "next_cp": [240, 0], "stp": [0, 0], "section": [0], "st_secs": [3],
+                  "time": [1], "tfrac": [60], "dist_last": [0],
+                  "demo": [0], "race_state": [0], "seg_ptr": [3, 1], "seg_rem": [0, 16], "st_track": [3, 1] },
+      "expect": { "memory": { "race_state": [2], "time": [0] } } },
+    { "name": "advance: 区間の終わりで次の区間へ", "call": "advance",
+      "memory": { "odo": [0, 0, 0], "next_cp": [240, 0], "stp": [100, 0], "time": [30], "tfrac": [0],
+                  "demo": [1], "seg_ptr": [3, 1], "seg_rem": [50, 0], "st_track": [3, 1] },
+      "expect": { "memory": { "seg_ptr": [5, 1], "seg_rem": [78, 18] } } },
+
+    // ほかの車: 追い越しで 100 点
+    { "name": "cars_move: 追い越すと 100 点、passes が増える", "call": "cars_move",
+      "memory": { "rivals": [10, 0, 0, 1, 48, 0,  0, 20, 0, 0, 48, 0], "stp": [120, 0], "plat": [0, 0],
+                  "score": [0, 0, 0, 0], "passes": [0], "demo": [0], "crash": [0] },
+      "expect": { "memory": { "passes": [1], "score": [0, 0, 1, 0] } } },
+
+    // ほかの車とアイテムを描く: 描けば spr_draw が sp_r（字の行）を決める。描かなければ 99 のまま
+    // （道の中心 lined は 128 = x 72 にしておく。奥行き 1000 はライン 12、上の y 20、行 2）
+    { "name": "draw_cars: 前の車（奥行き 1000、まん中）を描く", "call": "draw_cars",
+      "memory": { "rivals": [232, 3, 0, 0, 48, 0,  255, 255, 0, 0, 48, 0],
+                  "lined": [128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128,
+                            128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128],
+                  "sp_r": [99] },
+      "expect": { "memory": { "sp_r": [2] } } },
+    { "name": "draw_items: 前のアイテム（奥行き 1000、まん中）を描く", "call": "draw_items",
+      "memory": { "items": [232, 3, 0, 0, 1, 1,  0, 0, 0, 0, 0, 0],
+                  "lined": [128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128,
+                            128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128],
+                  "sp_r": [99] },
+      "expect": { "memory": { "sp_r": [2] } } },
+
+    // ターボの線: ターボ中だけ、線ごとのずれが速さ（3、5、4、6）ずつ進む（32 で 1 周）
+    { "name": "draw_turbo: ターボ中はずれが進む", "call": "draw_turbo",
+      "memory": { "turbo": [100], "tb_off": [0, 30, 0, 0] },
+      "expect": { "memory": { "tb_off": [3, 3, 4, 6] } } },
+    { "name": "draw_turbo: ターボでなければ描かない", "call": "draw_turbo",
+      "memory": { "turbo": [0], "tb_off": [0, 0, 0, 0] },
+      "expect": { "memory": { "tb_off": [0, 0, 0, 0] } } },
+
+    // 集計: 1 つ数えると、残りが 1 減り、得点が増える。0 なら何もせず Z = 1
+    { "name": "tally_step: 残り時間 2 → 1、100 点足す", "call": "tally_step",
+      "memory": { "time": [2], "passes": [0], "score": [0, 0, 18, 52] }, "registers": { "HL": "time", "DE": 256 },
+      "expect": { "memory": { "time": [1], "score": [0, 0, 19, 52] }, "registers": { "Z": 0 } } },
+    { "name": "tally_step: 0 なら Z = 1 で戻る", "call": "tally_step",
+      "memory": { "passes": [0], "score": [0, 0, 0, 0] }, "registers": { "HL": "passes", "DE": 512 },
+      "expect": { "memory": { "passes": [0], "score": [0, 0, 0, 0] }, "registers": { "Z": 1 } } },
+
+    // アイテムを取る（A = 種類）
+    { "name": "item_take: ターボ", "call": "item_take", "registers": { "A": 0 }, "memory": { "turbo": [0] },
+      "expect": { "memory": { "turbo": [172] } } },
+    { "name": "item_take: 時計で +5 秒、99 で止まる", "call": "item_take", "registers": { "A": 1 }, "memory": { "time": [97] },
+      "expect": { "memory": { "time": [99] } } },
+    { "name": "item_take: コインで 500 点", "call": "item_take", "registers": { "A": 2 }, "memory": { "score": [0, 0, 0, 0] },
+      "expect": { "memory": { "score": [0, 0, 5, 0] } } },
+    { "name": "item_take: オイルで速さ 3/4、回る、ターボが消える", "call": "item_take", "registers": { "A": 3 },
+      "memory": { "speed": [200], "turbo": [50], "crash": [0] },
+      "expect": { "memory": { "speed": [150], "crash": [27], "turbo": [0] } } },
+
+    // 音（sfx_count = 042Fh、sfx_warn = 0451h。コースの表のすぐ後なので、効果音の列を変えたときだけ合わせる）
+    // snd_hkv = 次の反転まで（半周期 - SND_K 184）、snd_xmv = 反転のビット（C0h、鳴らさないとき 0）、snd_pad = コマの終わりに待つ回数
+    { "name": "snd_update: 効果音の列の次の音を読み、残りコマを減らす（2 kHz = 半周期 2000）", "call": "snd_update",
+      "memory": { "demo": [0], "sfx_ptr": [47, 4], "sfx_n": [0], "sfx_code": [0] },
+      "expect": { "memory": { "sfx_ptr": [49, 4], "sfx_n": [4], "sfx_code": [1], "snd_hkv": [24, 7], "snd_xmv": [192], "snd_pad": [1, 0] } } },
+    { "name": "snd_update: 列の終わりで効果音をやめ、エンジンの音（速さ 192 で高さ 126 の 3/4 = 95、半周期 18070）", "call": "snd_update",
+      "memory": { "demo": [0], "sfx_ptr": [49, 4], "sfx_n": [0], "speed": [192], "offroad": [0], "turbo": [0] },
+      "expect": { "memory": { "sfx_ptr": [0, 0], "sfx_n": [0], "snd_hkv": [222, 69], "snd_xmv": [192], "snd_pad": [83, 0] } } },
+    { "name": "snd_update: ターボ中のエンジンは高さ + 50（176 の 3/4 = 132、半周期 13005）", "call": "snd_update",
+      "memory": { "demo": [0], "sfx_ptr": [0, 0], "sfx_n": [0], "speed": [192], "offroad": [0], "turbo": [10] },
+      "expect": { "memory": { "snd_hkv": [21, 50] } } },
+    { "name": "snd_update: 止まっているエンジン（高さ 30 の 3/4 は 27 より下なので 27、半周期 63583）", "call": "snd_update",
+      "memory": { "demo": [0], "sfx_ptr": [0, 0], "sfx_n": [0], "speed": [0], "offroad": [0], "turbo": [0] },
+      "expect": { "memory": { "snd_hkv": [167, 247], "snd_pad": [117, 0] } } },
+    { "name": "snd_update: ざらざらの音のコマを数える", "call": "snd_update",
+      "memory": { "demo": [0], "sfx_ptr": [0, 0], "sfx_n": [3], "sfx_code": [255] },
+      "expect": { "memory": { "sfx_n": [2] } } },
+    { "name": "snd_update: タイトルの後ろでは効果音を進めず、鳴らさない", "call": "snd_update",
+      "memory": { "demo": [1], "sfx_ptr": [47, 4], "sfx_n": [0] },
+      "expect": { "memory": { "sfx_ptr": [47, 4], "sfx_n": [0], "snd_hkv": [96, 234], "snd_xmv": [0], "snd_pad": [130, 0] } } },
+    { "name": "snd_pitch: 表の端（高さ 30 で半周期 57224）", "call": "snd_pitch", "registers": { "A": 30 },
+      "expect": { "memory": { "snd_hkv": [208, 222] } } },
+    { "name": "snd_pitch: 表の端（高さ 27 で半周期 63583）", "call": "snd_pitch", "registers": { "A": 27 },
+      "expect": { "memory": { "snd_hkv": [167, 247] } } },
+    { "name": "snd_pitch: 表の端（高さ 255 で半周期 6732）", "call": "snd_pitch", "registers": { "A": 255 },
+      "expect": { "memory": { "snd_hkv": [148, 25] } } },
+    { "name": "advance: 残り 5 秒からは毎秒鳴らす", "call": "advance",
+      "memory": { "odo": [0, 0, 0], "next_cp": [240, 0], "stp": [0, 0], "time": [6], "tfrac": [60], "dist_last": [0],
+                  "demo": [0], "race_state": [0], "seg_ptr": [3, 1], "seg_rem": [0, 16], "sfx_ptr": [0, 0] },
+      "expect": { "memory": { "time": [5], "sfx_ptr": [81, 4] } } },
+    { "name": "play_tune: ステージの始まりの曲が終わって戻る", "call": "play_tune", "registers": { "HL": "m_start" },
+      "memory": { "tune_key": [0] }, "maxCycles": 15000000, "expect": { "registers": { "Z": 1 } } },
+
+    // 1 コマの重さ: タイトルの後ろで 1 コマ走る（race_init、ロゴの大きい字を描く 1 コマ、待ち 38,000 を含む。いまは約 340,000）。
+    // レース中の 1 コマは約 290,000（31 コマ/秒）
+    { "name": "初期化と 1 コマ（待ちを含む）が 350,000 サイクル以内", "call": "race", "maxCycles": 350000,
+      "memory": { "demo": [1], "demo_t": [2, 0], "stage": [3], "car": [1] } },
+
+    // BASIC から CALL して、BREAK で戻る
+    { "name": "BREAK で BASIC に戻る", "basic": "CALL 256", "keys": ["wait:2", "ON/BRK", "wait:1"],
+      "maxCycles": 45000000, "expect": { "screen": ">" } }
+  ]
+}
